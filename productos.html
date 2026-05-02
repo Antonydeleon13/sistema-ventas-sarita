@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Sarita | Panel de Control</title>
+    
+    <!-- Estilos y Librerías -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <!-- Lógica de Datos (Cargada antes que Alpine para evitar errores) -->
+    <script>
+        function adminPro() {
+            return {
+                openModal: false,
+                uploading: false,
+                esEdicion: false,
+                productos: [],
+                categoriasLista: ['Conos', 'Vasos', 'Especiales', 'Litros'],
+                form: { id: '', nombre: '', precio: 0, stock: 0, categoria: 'Conos', imagen: '' },
+
+                notificar: Swal.mixin({
+                    toast: true,
+                    position: "top-end",
+                    showConfirmButton: false,
+                    timer: 3000,
+                    timerProgressBar: true
+                }),
+
+                async init() {
+                    if (!window.fs || !window.db) return;
+                    try {
+                        const catDoc = await window.fs.getDoc(window.fs.doc(window.db, "config", "categorias"));
+                        if(catDoc.exists()) this.categoriasLista = catDoc.data().lista;
+
+                        window.fs.onSnapshot(window.fs.collection(window.db, "catalogo"), (snap) => {
+                            this.productos = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                        });
+                    } catch (error) {
+                        console.error("Error inicializando datos:", error);
+                    }
+                },
+
+                editar(p) {
+                    this.esEdicion = true;
+                    this.form = { ...p }; 
+                    this.openModal = true;
+                },
+
+                async eliminar(id) {
+                    const result = await Swal.fire({
+                        title: "¿Eliminar producto?",
+                        text: "Esta acción borrará el producto de la nube.",
+                        icon: "warning",
+                        showCancelButton: true,
+                        confirmButtonColor: "#ED1C24",
+                        confirmButtonText: "Sí, borrar",
+                        customClass: { popup: 'rounded-[30px]' }
+                    });
+
+                    if (result.isConfirmed) {
+                        try {
+                            await window.fs.deleteDoc(window.fs.doc(window.db, "catalogo", id.toString()));
+                            this.notificar.fire({ icon: "success", title: "Helado eliminado" });
+                        } catch (e) {
+                            this.notificar.fire({ icon: "error", title: "Error al borrar" });
+                        }
+                    }
+                },
+
+                async nuevaCategoria() {
+                    const { value: nombre } = await Swal.fire({
+                        title: 'Nueva Categoría',
+                        input: 'text',
+                        showCancelButton: true,
+                        confirmButtonColor: '#ED1C24',
+                        customClass: { popup: 'rounded-[30px]' }
+                    });
+
+                    if(nombre) {
+                        this.categoriasLista.push(nombre);
+                        await window.fs.setDoc(window.fs.doc(window.db, "config", "categorias"), { lista: this.categoriasLista });
+                        this.notificar.fire({ icon: "success", title: "Categoría añadida" });
+                    }
+                },
+
+                async eliminarCategoria(index) {
+                    const nombreCat = this.categoriasLista[index];
+                    const enUso = this.productos.some(p => p.categoria === nombreCat);
+
+                    if (enUso) {
+                        Swal.fire({ icon: "error", title: "Acción bloqueada", text: "Tiene helados asignados.", confirmButtonColor: "#ED1C24" });
+                        return;
+                    }
+
+                    const result = await Swal.fire({
+                        title: "¿Borrar categoría?",
+                        icon: "question",
+                        showCancelButton: true,
+                        confirmButtonColor: "#ED1C24",
+                        confirmButtonText: "Eliminar"
+                    });
+
+                    if (result.isConfirmed) {
+                        this.categoriasLista.splice(index, 1);
+                        await window.fs.setDoc(window.fs.doc(window.db, "config", "categorias"), { lista: this.categoriasLista });
+                        this.notificar.fire({ icon: "success", title: "Categoría eliminada" });
+                    }
+                },
+
+                async uploadImg(e) {
+                    const file = e.target.files[0];
+                    if(!file) return;
+                    this.uploading = true;
+                    try {
+                        const storageRef = window.fs.ref(window.storage, 'helados/' + Date.now() + "_" + file.name);
+                        await window.fs.uploadBytes(storageRef, file);
+                        this.form.imagen = await window.fs.getDownloadURL(storageRef);
+                        this.notificar.fire({ icon: "success", title: "Imagen lista" });
+                    } finally {
+                        this.uploading = false;
+                    }
+                },
+
+                async save() {
+                    if(!this.form.nombre || this.form.precio <= 0) {
+                        this.notificar.fire({ icon: "warning", title: "Datos incompletos" });
+                        return;
+                    }
+                    const idDoc = this.esEdicion ? this.form.id : Date.now().toString();
+                    try {
+                        await window.fs.setDoc(window.fs.doc(window.db, "catalogo", idDoc), { ...this.form, id: idDoc });
+                        this.openModal = false;
+                        this.esEdicion = false;
+                        this.form = { id: '', nombre: '', precio: 0, stock: 0, categoria: 'Conos', imagen: '' };
+                        this.notificar.fire({ icon: "success", title: "Sincronizado" });
+                    } catch (err) {
+                        this.notificar.fire({ icon: "error", title: "Error al guardar" });
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Alpine.js (Defer para que cargue después de la lógica) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.min.js"></script>
+
+    <!-- Firebase Config -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getFirestore, doc, setDoc, getDoc, collection, onSnapshot, deleteDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+        import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyDlShl-4MB9-KuLR93X-No-frFfbzbV_y4",
+            authDomain: "sistema-sarita.firebaseapp.com",
+            projectId: "sistema-sarita",
+            storageBucket: "sistema-sarita.firebasestorage.app",
+            messagingSenderId: "840011247905",
+            appId: "1:840011247905:web:c32cd1c99361e4373dce60"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const storage = getStorage(app);
+
+        window.db = db;
+        window.storage = storage;
+        window.fs = { doc, setDoc, getDoc, collection, onSnapshot, deleteDoc, ref, uploadBytes, getDownloadURL };
+        window.dispatchEvent(new CustomEvent('firebase-ready'));
+    </script>
+</head>
+
+<body x-data="adminPro()" @firebase-ready.window="init()" class="bg-[#F8F9FA] font-['Montserrat'] antialiased">
+    <div class="max-w-6xl mx-auto p-4 md:p-12">
+        
+        <!-- HEADER -->
+        <header class="flex flex-col items-center mb-16 gap-10">
+            <img src="logo.png" alt="Sarita Logo" class="w-64 md:w-[450px] object-contain drop-shadow-xl transition-all hover:scale-105">
+            <div class="text-center">
+                <h1 class="text-5xl md:text-7xl font-[900] text-gray-900 italic uppercase">ADMIN <span class="text-red-600">CENTRAL</span></h1>
+                <p class="text-[11px] text-gray-400 font-black uppercase tracking-[0.5em] mt-4">Enterprise Cloud Management</p>
+            </div>
+            <button @click="esEdicion = false; form = { id: '', nombre: '', precio: 0, stock: 0, categoria: 'Conos', imagen: '' }; openModal = true" 
+                    class="bg-red-600 text-white px-16 py-6 rounded-[2rem] font-[900] shadow-xl hover:-translate-y-1 transition-all uppercase tracking-widest text-xs">
+                + Nuevo Producto
+            </button>
+        </header>
+
+        <!-- CATEGORÍAS -->
+        <section class="mb-12 bg-white p-6 rounded-[35px] border border-gray-100 shadow-sm">
+            <h2 class="font-900 text-xs uppercase tracking-widest text-gray-400 mb-6">Categorías Activas</h2>
+            <div class="flex flex-wrap gap-3">
+                <template x-for="(cat, index) in categoriasLista" :key="cat">
+                    <div class="flex items-center bg-gray-50 text-gray-600 pl-4 pr-2 py-2 rounded-xl border border-gray-100">
+                        <span class="text-[10px] font-900 uppercase" x-text="cat"></span>
+                        <button @click="eliminarCategoria(index)" class="ml-2 p-1 text-gray-300 hover:text-red-600 transition-colors">
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12"></path></svg>
+                        </button>
+                    </div>
+                </template>
+                <button @click="nuevaCategoria()" class="text-red-600 font-900 text-xs px-4 py-2 hover:underline">+ AÑADIR</button>
+            </div>
+        </section>
+
+       <!-- LISTADO AGRUPADO (VERSION COMPACTA CON LABELS) -->
+<div class="space-y-12">
+    <template x-for="categoria in categoriasLista" :key="categoria">
+        <div x-show="productos.filter(p => p.categoria === categoria).length > 0" class="animate-in fade-in duration-500">
+            <div class="flex items-center gap-4 mb-6">
+                <h2 class="font-[900] text-lg md:text-xl uppercase italic text-gray-900" x-text="categoria"></h2>
+                <div class="h-[1.5px] flex-1 bg-gradient-to-r from-red-600/20 to-transparent"></div>
+            </div>
+
+            <!-- Grid: 2 columnas móvil, 5 en desktop -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                <template x-for="p in productos.filter(p => p.categoria === categoria)" :key="p.id">
+                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden relative group">
+                        
+                        <!-- BOTONES DE ACCIÓN (Derecha) -->
+                        <div class="absolute top-2 right-2 z-20 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button @click="editar(p)" class="bg-white/95 p-1.5 rounded-full shadow-md hover:bg-yellow-400 hover:text-white transition-all">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
+                            </button>
+                            <button @click="eliminar(p.id)" class="bg-white/95 p-1.5 rounded-full shadow-md hover:bg-red-600 hover:text-white transition-all">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                            </button>
+                        </div>
+
+                        <!-- LABEL DE STOCK BAJO (Izquierda) -->
+                        <template x-if="p.stock > 0 && p.stock <= 5">
+                            <div class="absolute top-2 left-2 z-20 bg-orange-500 text-white text-[8px] md:text-[9px] font-[900] px-2 py-1 rounded-md shadow-lg uppercase animate-pulse">
+                                ¡Se acaba!
+                            </div>
+                        </template>
+
+                        <!-- LABEL DE AGOTADO (Capa superior) -->
+                        <template x-if="p.stock <= 0">
+                            <div class="absolute inset-0 z-10 bg-white/40 backdrop-blur-[1px] flex items-center justify-center">
+                                <span class="bg-gray-900 text-white text-[9px] font-black px-3 py-1.5 rounded-full uppercase tracking-tighter shadow-xl">Agotado</span>
+                            </div>
+                        </template>
+                        
+                        <!-- IMAGEN -->
+                        <div class="h-32 md:h-44 bg-gray-50 overflow-hidden">
+                            <img x-show="p.imagen" :src="p.imagen" class="w-full h-full object-cover transition-transform group-hover:scale-105">
+                            <div x-show="!p.imagen" class="w-full h-full flex items-center justify-center text-2xl opacity-10">🍦</div>
+                        </div>
+
+                        <!-- INFORMACIÓN -->
+                        <div class="p-3 md:p-4">
+                            <h3 class="font-[900] text-gray-900 text-[10px] md:text-xs uppercase truncate" x-text="p.nombre"></h3>
+                            <div class="flex justify-between items-end mt-1">
+                                <span class="text-sm md:text-xl font-[900] text-red-600" x-text="'Q'+p.precio"></span>
+                                <span class="text-[8px] md:text-[10px] font-bold text-gray-400 uppercase" x-text="p.stock + ' Uds'"></span>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </template>
+</div>
+
+        <!-- MODAL -->
+        <div x-show="openModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4" x-cloak>
+            <div class="bg-white w-full max-w-xl rounded-[40px] p-8 md:p-12 overflow-y-auto max-h-[90vh]">
+                <h2 class="text-2xl font-900 mb-8 uppercase italic">Configurar Helado</h2>
+                <div class="space-y-6">
+                    <div>
+                        <label class="text-[10px] font-900 text-gray-400 uppercase">Nombre</label>
+                        <input type="text" x-model="form.nombre" class="w-full bg-gray-50 rounded-2xl p-4 mt-1 font-700 outline-none focus:ring-2 focus:ring-red-100 transition">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-[10px] font-900 text-gray-400 uppercase">Precio (Q)</label>
+                            <input type="number" x-model.number="form.precio" class="w-full bg-gray-50 rounded-2xl p-4 mt-1 font-900 text-red-600 text-xl outline-none">
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-900 text-gray-400 uppercase">Stock</label>
+                            <input type="number" x-model.number="form.stock" class="w-full bg-gray-50 rounded-2xl p-4 mt-1 font-900 text-xl outline-none">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-[10px] font-900 text-gray-400 uppercase">Categoría</label>
+                        <select x-model="form.categoria" class="w-full bg-gray-50 rounded-2xl p-4 mt-1 font-700 outline-none appearance-none">
+                            <template x-for="cat in categoriasLista" :key="cat"><option :value="cat" x-text="cat"></option></template>
+                        </select>
+                    </div>
+                    <div class="bg-red-50 p-6 rounded-3xl border-2 border-dashed border-red-100 text-center">
+                        <label class="text-[10px] font-900 text-red-400 uppercase block mb-3">Fotografía</label>
+                        <input type="file" @change="uploadImg" class="w-full text-xs text-gray-400 cursor-pointer">
+                        <p class="text-[10px] text-red-400 mt-2 font-bold animate-pulse" x-show="uploading">Subiendo...</p>
+                    </div>
+                </div>
+                <div class="mt-10 flex flex-col gap-3">
+                    <button @click="save()" class="bg-red-600 text-white py-5 rounded-2xl font-900 uppercase tracking-widest shadow-xl hover:bg-red-700 transition-all">Sincronizar Cloud</button>
+                    <button @click="openModal = false" class="py-2 text-gray-400 font-bold uppercase text-[10px]">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

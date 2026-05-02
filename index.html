@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sarita POS | Helados Sarita</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+    
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getFirestore, doc, getDoc, setDoc, collection, addDoc, getDocs, query, orderBy, onSnapshot, updateDoc, increment, deleteDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyDlShl-4MB9-KuLR93X-No-frFfbzbV_y4",
+            authDomain: "sistema-sarita.firebaseapp.com",
+            projectId: "sistema-sarita",
+            storageBucket: "sistema-sarita.firebasestorage.app",
+            messagingSenderId: "840011247905",
+            appId: "1:840011247905:web:c32cd1c99361e4373dce60"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        window.db = db;
+        window.fs = { collection, onSnapshot, addDoc, doc, updateDoc, increment, query, orderBy, getDoc, deleteDoc };
+        window.dispatchEvent(new CustomEvent('firebase-ready'));
+    </script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Montserrat', 'sans-serif'] },
+                    colors: { sarita: { red: '#ED1C24', dark: '#A30000', gray: '#F4F6F8' } }
+                }
+            }
+        }
+    </script>
+    <style>
+        [x-cloak] { display: none !important; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .active-nav { color: #ED1C24; background: rgba(237, 28, 36, 0.1); border-radius: 20px; }
+
+        @media (max-width: 767px) {
+            .grid-compact { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important; }
+            aside { display: none !important; }
+        }
+    </style>
+</head>
+<body x-data="saritaApp()" @firebase-ready.window="init()" class="bg-sarita-gray antialiased overflow-hidden text-gray-900 font-['Montserrat']">
+
+    <div class="flex flex-col h-screen md:flex-row overflow-hidden">
+        
+        <!-- NAVEGACIÓN -->
+        <nav class="bg-gray-950 text-white w-full h-20 fixed bottom-0 left-0 md:relative md:h-screen md:w-28 flex md:flex-col items-center justify-around md:justify-start py-4 md:py-10 shadow-2xl z-50 border-white/5">
+            <div class="hidden md:block mb-12">
+                <img src="logo.png" alt="Sarita" class="w-20 h-auto object-contain brightness-0 invert opacity-90">
+            </div>
+            
+            <div class="flex md:flex-col gap-2 md:gap-10 w-full md:w-auto justify-around items-center">
+                <button @click="view = 'ventas'" :class="view === 'ventas' ? 'active-nav scale-110' : 'text-gray-500'" class="p-4 transition-all duration-300">
+                    <svg class="w-7 h-7 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                </button>
+                <button @click="view = 'inventario'" :class="view === 'inventario' ? 'active-nav scale-110' : 'text-gray-500'" class="p-4 transition-all">
+                    <svg class="w-7 h-7 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path></svg>
+                </button>
+                <button @click="view = 'cierre'" :class="view === 'cierre' ? 'active-nav scale-110' : 'text-gray-500'" class="p-4 transition-all">
+                    <svg class="w-7 h-7 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                </button>
+            </div>
+        </nav>
+
+       <main class="flex-1 flex flex-col min-w-0 overflow-hidden pb-20 md:pb-0 relative">
+            
+            <!-- VISTA VENTAS -->
+            <template x-if="view === 'ventas'">
+                <div class="flex flex-col h-full lg:flex-row p-3 md:p-6 gap-4 md:gap-6 overflow-hidden">
+                    <div class="flex-1 flex flex-col overflow-hidden">
+                        <header class="mb-6 flex flex-col justify-center items-center bg-white p-6 md:p-8 rounded-[35px] shadow-sm border border-gray-100 gap-6">
+                            <img src="logo.png" class="w-32 h-auto md:w-56 object-contain drop-shadow-md">
+                            <div class="flex gap-2 overflow-x-auto w-full pb-1 no-scrollbar justify-start md:justify-center">
+                                <template x-for="cat in categorias" :key="cat">
+                                    <button @click="filtro = cat" 
+                                            :class="filtro === cat ? 'bg-sarita-red text-white shadow-lg scale-105' : 'bg-gray-50 text-gray-400'" 
+                                            class="px-6 py-2.5 rounded-full text-[10px] font-900 uppercase transition-all whitespace-nowrap" x-text="cat"></button>
+                                </template>
+                            </div>
+                        </header>
+
+                        <div class="grid gap-3 md:gap-4 overflow-y-auto pr-2 pb-20 no-scrollbar grid-compact" 
+                             style="grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));">
+                            <template x-for="p in productos" :key="p.id">
+                                <button x-show="filtro === 'Todos' || p.categoria === filtro" 
+        @click="prepararSeleccion(p)" 
+        :disabled="carrito.reduce((acc, item) => item.id === p.id ? acc + (item.cantidad || 1) : acc, 0) >= p.stock"
+        :class="carrito.reduce((acc, item) => item.id === p.id ? acc + (item.cantidad || 1) : acc, 0) >= p.stock ? 'opacity-40 grayscale cursor-not-allowed' : 'hover:shadow-xl active:scale-95'"
+        class="bg-white p-3 rounded-[30px] border border-gray-100 shadow-sm transition-all duration-300 group overflow-hidden relative flex flex-col h-full min-h-[240px]">
+    
+    <div class="w-full aspect-square bg-gray-50 rounded-[20px] mb-3 overflow-hidden flex-shrink-0 relative">
+        <img :src="p.imagen || 'logo.png'" class="w-full h-full object-cover group-hover:scale-110 transition duration-500">
+        
+        <template x-if="carrito.reduce((acc, item) => item.id === p.id ? acc + (item.cantidad || 1) : acc, 0) >= p.stock">
+            <div class="absolute inset-0 bg-white/60 flex items-center justify-center">
+                <span class="bg-gray-900 text-white text-[8px] font-900 px-3 py-1 rounded-full uppercase tracking-widest">Límite alcanzado</span>
+            </div>
+        </template>
+    </div>
+
+    <div class="flex flex-col flex-1 w-full text-center">
+        <p class="font-800 text-gray-800 text-[9px] md:text-[10px] uppercase leading-tight mb-1 truncate px-1" x-text="p.nombre"></p>
+        <div class="mt-auto">
+            <p class="text-sarita-red font-900 text-lg md:text-xl tracking-tighter" x-text="'Q'+p.precio"></p>
+            
+            <div class="text-[7px] font-black uppercase tracking-widest mt-1" 
+                 :class="carrito.reduce((acc, item) => item.id === p.id ? acc + (item.cantidad || 1) : acc, 0) >= p.stock ? 'text-red-500' : 'text-gray-300'"
+                 x-text="carrito.reduce((acc, item) => item.id === p.id ? acc + (item.cantidad || 1) : acc, 0) >= p.stock ? 'Sin unidades' : 'Stock: ' + (p.stock - carrito.reduce((acc, item) => item.id === p.id ? acc + (item.cantidad || 1) : acc, 0))">
+            </div>
+        </div>
+    </div>
+</button>
+                            </template>
+                        </div>
+                    </div>
+
+                   <aside class="w-full lg:w-96 bg-white rounded-[40px] shadow-2xl flex flex-col overflow-hidden border border-gray-100">
+    <div class="p-6 border-b text-[10px] font-900 text-gray-400 uppercase tracking-widest bg-gray-50/50">Resumen de Venta</div>
+    
+    <div class="flex-1 overflow-y-auto p-5 space-y-3 no-scrollbar min-h-[150px] md:min-h-0">
+        <template x-for="(item, index) in carrito" :key="index">
+            <div class="bg-gray-50 p-4 rounded-[25px] border border-gray-100 animate-in fade-in space-y-3">
+                <div class="flex items-center gap-4">
+                    <div class="relative h-12 w-12 flex-shrink-0">
+                        <img :src="item.imagen || 'logo.png'" class="h-full w-full rounded-xl object-cover border border-gray-100">
+                        <template x-if="item.cantidad > 1">
+                            <div class="absolute -top-2 -right-2 bg-sarita-red text-white text-[8px] font-900 w-5 h-5 flex items-center justify-center rounded-full border-2 border-white shadow-sm" x-text="item.cantidad + 'x'"></div>
+                        </template>
+                    </div>
+
+                    <div class="flex-1 min-w-0">
+                        <div class="flex justify-between items-start">
+                            <span class="text-[11px] font-900 uppercase truncate pr-2 text-gray-700">
+                                <span x-show="item.cantidad > 1" x-text="item.cantidad + 'x '"></span>
+                                <span x-text="item.nombre"></span>
+                            </span>
+                            <button @click="eliminar(index)" class="text-gray-300 hover:text-red-600 transition">✕</button>
+                        </div>
+                        
+                        <template x-if="item.nota">
+                            <p class="text-[9px] font-black text-sarita-red uppercase italic mt-0.5 leading-tight" x-text="'Preparar: ' + item.nota"></p>
+                        </template>
+                    </div>
+                </div>
+                
+                <div class="flex justify-between items-center pt-2 border-t border-gray-200/50">
+                    <span class="text-[8px] font-900 text-gray-300 uppercase tracking-widest">Subtotal</span>
+                    <p class="text-xs font-900 text-gray-900" x-text="'Q'+(item.precio * (item.cantidad || 1)).toFixed(2)"></p>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <div class="p-8 bg-white border-t space-y-4">
+        <div class="flex justify-between items-end">
+            <span class="font-black text-gray-300 text-[10px] uppercase tracking-widest">Total a Pagar</span>
+            <span class="text-5xl font-900 text-gray-950 tracking-tighter" x-text="'Q'+total.toFixed(2)"></span>
+        </div>
+        <button @click="finalizarVenta()" 
+                :disabled="carrito.length === 0" 
+                class="w-full bg-red-600 text-white py-6 rounded-[30px] font-900 uppercase tracking-widest shadow-xl active:scale-95 disabled:opacity-20 transition-all duration-300">
+            Registrar Cobro
+        </button>
+    </div>
+</aside>
+                </div>
+            </template>
+
+            <!-- VISTA INVENTARIO -->
+            <template x-if="view === 'inventario'">
+                <div class="p-6 md:p-12 h-full overflow-y-auto no-scrollbar animate-in fade-in zoom-in duration-500">
+                    <h2 class="text-4xl font-[900] text-gray-900 italic uppercase leading-none tracking-tighter mb-12">INVENTARIO</h2>
+                    <div class="bg-white rounded-[45px] shadow-sm border border-gray-100 overflow-hidden">
+                        <table class="w-full text-left">
+                            <thead>
+                                <tr class="bg-gray-50/50">
+                                    <th class="p-8 text-[10px] font-900 text-gray-400 uppercase tracking-[0.2em]">Producto / Categoría</th>
+                                    <th class="p-8 text-[10px] font-900 text-gray-400 uppercase tracking-[0.2em] text-center">Nivel de Stock</th>
+                                    <th class="p-8 text-[10px] font-900 text-gray-400 uppercase tracking-[0.2em] text-center">Unidades</th>
+                                    <th class="p-8 text-[10px] font-900 text-gray-400 uppercase tracking-[0.2em] text-right">Precio Unitario</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-50">
+                                <template x-for="p in productos" :key="p.id">
+                                    <tr class="group hover:bg-red-50/30 transition-all duration-300">
+                                        <td class="p-6 md:p-8">
+                                            <div class="flex items-center gap-5">
+                                                <img :src="p.imagen || 'logo.png'" class="h-14 w-14 rounded-2xl object-cover border border-gray-100">
+                                                <div>
+                                                    <p class="font-900 text-gray-900 uppercase text-sm md:text-base" x-text="p.nombre"></p>
+                                                    <p class="text-[9px] font-bold text-gray-400 uppercase mt-1" x-text="p.categoria"></p>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="p-6 md:p-8 text-center">
+                                            <span :class="{'bg-green-100 text-green-600': p.stock > 10, 'bg-orange-100 text-orange-600': p.stock <= 10 && p.stock > 0, 'bg-red-100 text-red-600': p.stock <= 0}" class="px-4 py-1.5 rounded-full text-[9px] font-900 uppercase tracking-tighter inline-block min-w-[90px]">
+                                                <span x-text="p.stock > 10 ? 'Óptimo' : (p.stock > 0 ? 'Reponer' : 'Agotado')"></span>
+                                            </span>
+                                        </td>
+                                        <td class="p-6 md:p-8 text-center"><span class="font-900 text-xl" :class="p.stock <= 5 ? 'text-red-600 animate-pulse' : 'text-gray-900'" x-text="p.stock"></span></td>
+                                        <td class="p-6 md:p-8 text-right"><span class="font-900 text-2xl text-gray-950" x-text="'Q'+p.precio"></span></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </template>
+
+            <!-- VISTA CIERRE -->
+            <template x-if="view === 'cierre'">
+                <div class="p-4 md:p-8 h-full overflow-y-auto no-scrollbar animate-in fade-in duration-500 bg-white">
+                    
+                    <header class="mb-10 flex flex-col md:flex-row justify-between items-center border-b border-gray-100 pb-6 gap-4">
+                        <div class="text-center md:text-left">
+                            <h2 class="text-[9px] font-900 tracking-[0.3em] text-sarita-red uppercase mb-1">Reporte Operativo</h2>
+                            <h1 class="text-3xl font-800 text-gray-900 tracking-tighter">Cuadre <span class="font-300 text-gray-400">Global</span></h1>
+                        </div>
+                        
+                        <div class="flex items-center gap-2 bg-gray-50 p-1.5 rounded-xl border border-gray-100">
+                            <select x-model="mesSeleccionado" class="bg-transparent border-none text-[9px] font-800 uppercase tracking-widest px-3 py-1.5 cursor-pointer focus:ring-0 text-gray-600">
+                                <template x-for="(mes, index) in ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']" :key="index">
+                                    <option :value="index" x-text="mes"></option>
+                                </template>
+                            </select>
+                            <div class="w-[1px] h-3 bg-gray-200"></div>
+                            <select x-model="anioSeleccionado" class="bg-transparent border-none text-[9px] font-800 uppercase tracking-widest px-3 py-1.5 cursor-pointer focus:ring-0 text-gray-600">
+                                <option value="2025">2025</option>
+                                <option value="2026">2026</option>
+                            </select>
+                        </div>
+                    </header>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+                        <div class="bg-gray-50/50 p-6 rounded-[30px] border border-gray-100 group hover:bg-white hover:shadow-xl hover:shadow-red-500/5 transition-all duration-500">
+                            <p class="text-[9px] font-900 text-gray-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                <span class="w-1.5 h-1.5 rounded-full bg-sarita-red"></span> Hoy
+                            </p>
+                            <h3 class="text-4xl font-900 text-gray-900 tracking-tighter" x-text="'Q'+cuadreDia().toFixed(2)"></h3>
+                        </div>
+
+                        <div class="bg-gray-900 p-6 rounded-[30px] shadow-lg shadow-gray-900/10 group transition-all duration-500">
+                            <p class="text-[9px] font-900 text-gray-500 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                <span class="w-1.5 h-1.5 rounded-full bg-gray-700"></span> 7 Días
+                            </p>
+                            <h3 class="text-4xl font-900 text-white tracking-tighter" x-text="'Q'+cuadreSemana().toFixed(2)"></h3>
+                        </div>
+
+                        <div class="bg-gray-50/50 p-6 rounded-[30px] border border-gray-100 group hover:bg-white hover:shadow-xl hover:shadow-gray-500/5 transition-all duration-500">
+                            <p class="text-[9px] font-900 text-gray-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+                                <span class="w-1.5 h-1.5 rounded-full bg-gray-300"></span> <span x-text="obtenerNombreMes(mesSeleccionado)"></span>
+                            </p>
+                            <h3 class="text-4xl font-900 text-sarita-red tracking-tighter" x-text="'Q'+cuadreMes().toFixed(2)"></h3>
+                        </div>
+                    </div>
+
+                    <section class="max-w-5xl mx-auto">
+                        <div class="flex items-center gap-4 mb-6 opacity-40">
+                            <span class="text-[8px] font-900 uppercase tracking-[0.3em] whitespace-nowrap">Transacciones Recientes</span>
+                            <div class="h-[1px] w-full bg-gray-900"></div>
+                        </div>
+
+                        <div class="divide-y divide-gray-100">
+                            <template x-for="v in filtrarVentasPorMes()" :key="v.id">
+                                <div x-data="{ abierto: false }" class="group transition-all">
+                                    <div @click="abierto = !abierto" class="py-5 flex flex-row justify-between items-center cursor-pointer hover:bg-gray-50 px-4 rounded-2xl transition-all">
+                                        <div class="flex items-center gap-6">
+                                            <div class="flex -space-x-3">
+                                                <template x-for="(prodNombre, i) in obtenerImagenesUnicas(v.items || [])" :key="i">
+                                                    <div class="h-10 w-10 rounded-full border-2 border-white bg-white shadow-sm overflow-hidden flex-shrink-0">
+                                                        <img :src="productos.find(p => prodNombre.includes(p.nombre))?.imagen || 'logo.png'" class="h-full w-full object-cover">
+                                                    </div>
+                                                </template>
+                                            </div>
+                                            
+                                            <div>
+                                                <div class="flex items-center gap-2 mb-0.5">
+                                                    <span class="text-[9px] font-800 text-sarita-red uppercase" x-text="v.timestamp ? new Date(v.timestamp.seconds * 1000).toLocaleTimeString('es-GT', {hour: '2-digit', minute:'2-digit'}) : ''"></span>
+                                                    <span class="text-[8px] font-700 text-gray-300 uppercase" x-text="formatearFechaGuate(v.timestamp)"></span>
+                                                </div>
+                                                <h4 class="text-sm font-700 text-gray-700 uppercase tracking-tighter leading-none flex items-center gap-2">
+                                                    <span x-text="v.items.length > 1 ? v.items.length + ' ARTÍCULOS' : v.items[0]"></span>
+                                                    <svg :class="abierto ? 'rotate-180' : ''" class="w-3 h-3 transition-transform duration-300 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M19 9l-7 7-7-7"></path></svg>
+                                                </h4>
+                                            </div>
+                                        </div>
+
+                                        <div class="flex items-center gap-6">
+                                            <span class="text-2xl font-900 text-gray-900 tracking-tighter" x-text="'Q'+v.total.toFixed(2)"></span>
+                                            <button @click.stop="borrarVenta(v)" class="opacity-0 group-hover:opacity-100 p-2 text-gray-300 hover:text-sarita-red transition-all">
+                                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div x-show="abierto" x-cloak class="px-20 pb-6">
+                                        <ul class="space-y-2 border-l-2 border-gray-100 pl-6">
+                                            <template x-for="linea in agruparItems(v.items)" :key="linea">
+                                                <li class="text-[11px] font-700 text-gray-500 uppercase tracking-wide flex items-center gap-2">
+                                                    <span class="w-1 h-1 bg-gray-300 rounded-full"></span>
+                                                    <span x-text="linea"></span>
+                                                </li>
+                                            </template>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </section>
+                </div>
+            </template>
+
+            <!-- MODALES SISTEMA -->
+            <div x-show="toast.mostrar" x-cloak class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[300] min-w-[280px]">
+                <div :class="toast.tipo === 'success' ? 'bg-gray-900' : 'bg-sarita-red'" class="text-white px-8 py-4 rounded-[25px] shadow-2xl flex items-center justify-center gap-3">
+                    <span class="text-[10px] font-900 uppercase tracking-widest" x-text="toast.mensaje"></span>
+                </div>
+            </div>
+
+            <div x-show="confirmModal.mostrar" x-cloak class="fixed inset-0 z-[400] flex items-center justify-center p-4">
+                <div @click="confirmModal.mostrar = false" class="absolute inset-0 bg-gray-950/60 backdrop-blur-sm"></div>
+                <div class="bg-white w-full max-w-sm rounded-[45px] p-10 shadow-2xl relative text-center">
+                    <p class="text-sm font-bold text-gray-900 mb-8 leading-relaxed" x-text="confirmModal.mensaje"></p>
+                    <div class="flex gap-3">
+                        <button @click="confirmModal.mostrar = false" class="flex-1 py-4 text-[10px] font-900 uppercase text-gray-400">Cancelar</button>
+                        <button @click="confirmModal.accion(); confirmModal.mostrar = false" class="flex-[2] bg-sarita-red text-white py-4 rounded-full text-[10px] font-900 uppercase shadow-lg">Confirmar</button>
+                    </div>
+                </div>
+            </div>
+
+            <div x-show="modalSabores" x-cloak class="fixed inset-0 bg-black/60 backdrop-blur-md z-[200] flex items-center justify-center p-4">
+                <div class="bg-white w-full max-w-md rounded-[45px] p-8 shadow-2xl relative animate-in zoom-in duration-300">
+                    <h3 class="text-2xl font-900 uppercase italic mb-2 text-gray-900" x-text="productoTemporal?.nombre"></h3>
+                    <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-6">Sabores para despachar</p>
+                    <textarea x-model="notaTemporal" placeholder="Ej: Fresa y Chocolate..." class="w-full bg-gray-50 border border-gray-100 rounded-[25px] p-5 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-sarita-red mb-6 h-32 no-scrollbar"></textarea>
+                    <div class="flex gap-3">
+                        <button @click="modalSabores = false" class="flex-1 py-4 text-[10px] font-900 uppercase text-gray-400">Cancelar</button>
+                        <button @click="confirmarAgregar()" class="flex-[2] bg-sarita-red text-white py-4 rounded-full text-[10px] font-900 uppercase shadow-lg">Confirmar</button>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+  <script>
+    function saritaApp() {
+        return {
+            view: 'ventas',
+            carritoAbierto: false,
+            filtro: 'Todos',
+            categorias: ['Todos'],
+            carrito: [],
+            total: 0,
+            productos: [],
+            ventasCloud: [],
+            modalSabores: false,
+            notaTemporal: '',
+            productoTemporal: null,
+            toast: { mostrar: false, mensaje: '', tipo: 'success' },
+            confirmModal: { mostrar: false, mensaje: '', accion: null },
+            mesSeleccionado: new Date().getMonth(),
+            anioSeleccionado: new Date().getFullYear(),
+
+            async init() {
+                if (!window.db || !window.fs) return;
+                try {
+                    window.fs.onSnapshot(window.fs.doc(window.db, "config", "categorias"), (doc) => {
+                        if(doc.exists()) this.categorias = ['Todos', ...doc.data().lista.filter(c => c !== 'Todos')];
+                    });
+                    window.fs.onSnapshot(window.fs.collection(window.db, "catalogo"), (snap) => {
+                        this.productos = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    });
+                    const q = window.fs.query(window.fs.collection(window.db, "ventas"), window.fs.orderBy("timestamp", "desc"));
+                    window.fs.onSnapshot(q, (snap) => {
+                        this.ventasCloud = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    });
+                } catch (e) { console.error("Sinc Error:", e); }
+            },
+
+            agruparItems(items) {
+                if (!items) return [];
+                const conteo = {};
+                items.forEach(item => { conteo[item] = (conteo[item] || 0) + 1; });
+                return Object.entries(conteo).map(([nombre, cantidad]) => cantidad > 1 ? `${cantidad}x ${nombre}` : nombre);
+            },
+
+            obtenerImagenesUnicas(items) {
+                if (!items) return [];
+                const nombresBase = items.map(item => item.split('(')[0].trim());
+                return [...new Set(nombresBase)];
+            },
+
+            obtenerNombreMes(num) {
+                const meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+                return meses[num];
+            },
+
+            // --- LÓGICA DE FECHAS (FORMATO GUATEMALA) ---
+            formatearFechaGuate(timestamp) {
+                if (!timestamp) return '';
+                const fecha = new Date(timestamp.seconds * 1000);
+                return fecha.toLocaleDateString('es-GT', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric'
+                });
+            },
+
+            filtrarVentasPorMes() {
+                return this.ventasCloud.filter(v => {
+                    if (!v.timestamp) return false;
+                    const fecha = new Date(v.timestamp.seconds * 1000);
+                    return fecha.getMonth() == this.mesSeleccionado && fecha.getFullYear() == this.anioSeleccionado;
+                });
+            },
+
+            // --- GESTIÓN DE SELECCIÓN Y STOCK ---
+            prepararSeleccion(p) {
+                const ocupado = this.carrito.reduce((acc, item) => item.id === p.id ? acc + (item.cantidad || 1) : acc, 0);
+
+                if (ocupado >= p.stock) {
+                    return this.notificar(`No hay más stock de ${p.nombre}`, "error");
+                }
+
+                const requiereSabores = ['Conos', 'Vasos', 'Especiales'].includes(p.categoria);
+                
+                if (requiereSabores) {
+                    this.productoTemporal = p; 
+                    this.notaTemporal = ''; 
+                    this.modalSabores = true;
+                } else {
+                    const existente = this.carrito.find(item => item.id === p.id && !item.nota);
+                    
+                    if (existente) {
+                        existente.cantidad++;
+                    } else {
+                        this.carrito.push({...p, nota: '', cantidad: 1}); 
+                    }
+                    this.recalcularTotal();
+                    if (window.innerWidth < 768) this.carritoAbierto = true;
+                }
+            },
+
+            confirmarAgregar() {
+                const p = this.productoTemporal;
+                const ocupado = this.carrito.reduce((acc, item) => item.id === p.id ? acc + (item.cantidad || 1) : acc, 0);
+
+                if (ocupado >= p.stock) {
+                    this.modalSabores = false;
+                    return this.notificar(`Stock insuficiente para agregar otro`, "error");
+                }
+
+                this.carrito.push({...p, nota: this.notaTemporal, cantidad: 1});
+                this.recalcularTotal();
+                this.modalSabores = false;
+                if (window.innerWidth < 768) this.carritoAbierto = true;
+            },
+
+            recalcularTotal() {
+                this.total = this.carrito.reduce((a, b) => a + (b.precio * (b.cantidad || 1)), 0);
+            },
+
+            eliminar(i) {
+                this.carrito.splice(i, 1);
+                this.recalcularTotal();
+                if(this.carrito.length === 0) this.carritoAbierto = false;
+            },
+
+            // --- PROCESAMIENTO DE VENTA ---
+            async finalizarVenta() {
+                try {
+                    if (this.carrito.length === 0) return;
+
+                    for (let item of this.carrito) {
+                        const original = this.productos.find(p => p.id === item.id);
+                        const enCarrito = this.carrito.reduce((acc, i) => i.id === item.id ? acc + (i.cantidad || 1) : acc, 0);
+                        if (enCarrito > (original?.stock || 0)) {
+                            return this.notificar(`Error: ${item.nombre} superó el stock disponible`, "error");
+                        }
+                    }
+
+                    const itemIds = [];
+                    const itemNombres = [];
+                    
+                    this.carrito.forEach(item => {
+                        const qty = item.cantidad || 1;
+                        for(let n=0; n < qty; n++) {
+                            itemIds.push(item.id);
+                            itemNombres.push(item.nombre + (item.nota ? ' ('+item.nota+')' : ''));
+                        }
+                    });
+
+                    await window.fs.addDoc(window.fs.collection(window.db, "ventas"), {
+                        total: this.total, 
+                        timestamp: new Date(),
+                        items: itemNombres,
+                        itemIds: itemIds 
+                    });
+
+                    for (let item of this.carrito) {
+                        const qty = -(item.cantidad || 1);
+                        await window.fs.updateDoc(window.fs.doc(window.db, "catalogo", item.id.toString()), { 
+                            stock: window.fs.increment(qty) 
+                        });
+                    }
+                    
+                    this.notificar("¡Cobro registrado!"); 
+                    this.carrito = []; 
+                    this.total = 0; 
+                    this.carritoAbierto = false;
+                } catch (e) { 
+                    this.notificar("Error al procesar cobro", "error"); 
+                }
+            },
+
+            async borrarVenta(venta) {
+                this.solicitarConfirmacion("¿Anular venta y recuperar stock?", async () => {
+                    try {
+                        if(venta.itemIds && Array.isArray(venta.itemIds)) {
+                            for(let id of venta.itemIds) {
+                                await window.fs.updateDoc(window.fs.doc(window.db, "catalogo", id.toString()), { 
+                                    stock: window.fs.increment(1) 
+                                });
+                            }
+                        }
+                        await window.fs.deleteDoc(window.fs.doc(window.db, "ventas", venta.id));
+                        this.notificar("Venta anulada");
+                    } catch (e) { this.notificar("Error al borrar", "error"); }
+                });
+            },
+
+            notificar(msg, tipo = 'success') { 
+                this.toast = { mostrar: true, mensaje: msg, tipo: tipo }; 
+                setTimeout(() => { this.toast.mostrar = false; }, 3000); 
+            },
+
+            solicitarConfirmacion(msg, callback) { 
+                this.confirmModal = { mostrar: true, mensaje: msg, accion: callback }; 
+            },
+
+            // --- CÁLCULOS DE CUADRE (FORMATO GT) ---
+            cuadreDia() { 
+                const hoy = new Date().toLocaleDateString('es-GT'); 
+                return this.ventasCloud.filter(v => 
+                    v.timestamp && 
+                    new Date(v.timestamp.seconds * 1000).toLocaleDateString('es-GT') === hoy
+                ).reduce((a,b) => a + b.total, 0); 
+            },
+
+            cuadreSemana() { 
+                const unaSemanaAtras = new Date();
+                unaSemanaAtras.setDate(unaSemanaAtras.getDate() - 7);
+                return this.ventasCloud.filter(v => 
+                    v.timestamp && 
+                    new Date(v.timestamp.seconds * 1000) >= unaSemanaAtras
+                ).reduce((a, b) => a + b.total, 0); 
+            },
+
+            cuadreMes() { 
+                return this.filtrarVentasPorMes().reduce((a, b) => a + b.total, 0); 
+            }
+        }
+    }
+    </script>
+</body>
+</html>
